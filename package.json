@@ -1,0 +1,13 @@
+{
+  "name": "discord-call-keeper",
+  "version": "1.0.0",
+  "description": "Discord voice channel keeper",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "dependencies": {
+    "discord.js": "^14.21.0",
+    "@discordjs/voice": "^0.19.0"
+  }
+}
