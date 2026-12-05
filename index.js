@@ -1,3 +1,4 @@
+
 const { Client, GatewayIntentBits } = require('discord.js');
 const {
   joinVoiceChannel,
@@ -23,11 +24,11 @@ client.once('ready', async () => {
   }
 
   const channel = guild.channels.cache.find(
-    c => c.name.toLowerCase() === 'general' && c.isVoiceBased()
+    c => c.name.toLowerCase() === 'kit-corner' && c.isVoiceBased()
   );
 
   if (!channel) {
-    console.log('Voice channel General not found!');
+    console.log('Voice channel Kit-Corner not found!');
     return;
   }
 
@@ -42,7 +43,7 @@ client.once('ready', async () => {
 
   try {
     await entersState(connection, VoiceConnectionStatus.Ready, 30000);
-    console.log('Successfully joined General!');
+    console.log('Successfully joined Kit-Corner!');
   } catch (error) {
     console.error('Could not join voice channel:', error);
   }
