@@ -1,4 +1,8 @@
 
+require('dotenv').config();
+
+const http = require('http');
+
 const {
   Client,
   GatewayIntentBits
@@ -10,8 +14,6 @@ const {
   entersState
 } = require('@discordjs/voice');
 
-require('dotenv').config();
-
 const client = new Client({
   intents: [
     GatewayIntentBits.Guilds,
@@ -19,9 +21,19 @@ const client = new Client({
   ]
 });
 
+// Small web server for Render
+const PORT = process.env.PORT || 3000;
+
+http.createServer((req, res) => {
+  res.writeHead(200);
+  res.end('Discord bot is running!');
+}).listen(PORT, '0.0.0.0', () => {
+  console.log(`Web server running on port ${PORT}`);
+});
+
 let connection = null;
-let reconnectTimer = null;
 let connecting = false;
+let retryTimer = null;
 
 async function connectToVoice(guild) {
   if (connecting) return;
@@ -32,10 +44,9 @@ async function connectToVoice(guild) {
     const channels = await guild.channels.fetch();
 
     const channel = channels.find(
-      c =>
-        c &&
-        c.name.toLowerCase() === 'kit-corner' &&
-        c.isVoiceBased()
+      c => c &&
+      c.name.toLowerCase() === 'kit-corner' &&
+      c.isVoiceBased()
     );
 
     if (!channel) {
@@ -43,7 +54,7 @@ async function connectToVoice(guild) {
       return;
     }
 
-    console.log('Found voice channel:', channel.name);
+    console.log('Found channel:', channel.name);
 
     if (connection) {
       connection.destroy();
@@ -69,13 +80,6 @@ async function connectToVoice(guild) {
       }
     );
 
-    connection.on(
-      VoiceConnectionStatus.Destroyed,
-      () => {
-        console.log('Voice connection destroyed.');
-      }
-    );
-
     await entersState(
       connection,
       VoiceConnectionStatus.Ready,
@@ -85,7 +89,7 @@ async function connectToVoice(guild) {
     console.log('Successfully joined Kit-Corner!');
 
   } catch (error) {
-    console.error('Connection error:', error);
+    console.error('Connection failed:', error);
 
     if (connection) {
       connection.destroy();
@@ -100,22 +104,22 @@ async function connectToVoice(guild) {
 }
 
 function scheduleReconnect(guild) {
-  if (reconnectTimer) return;
+  if (retryTimer) return;
 
-  reconnectTimer = setTimeout(() => {
-    reconnectTimer = null;
+  retryTimer = setTimeout(() => {
+    retryTimer = null;
     connection = null;
     connectToVoice(guild);
   }, 10000);
 }
 
-client.once('clientReady', async () => {
+client.once('ready', async () => {
   console.log(`${client.user.tag} is online!`);
 
   const guild = client.guilds.cache.first();
 
   if (!guild) {
-    console.log('Discord server not found!');
+    console.log('No Discord server found!');
     return;
   }
 
