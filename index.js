@@ -1,8 +1,7 @@
 
 const {
   Client,
-  GatewayIntentBits,
-  PermissionsBitField
+  GatewayIntentBits
 } = require('discord.js');
 
 const {
@@ -11,6 +10,8 @@ const {
   entersState
 } = require('@discordjs/voice');
 
+require('dotenv').config();
+
 const client = new Client({
   intents: [
     GatewayIntentBits.Guilds,
@@ -18,21 +19,9 @@ const client = new Client({
   ]
 });
 
-const GUILD_ID = process.env.GUILD_ID;
-const CHANNEL_ID = process.env.CHANNEL_ID;
-
 let connection = null;
+let reconnectTimer = null;
 let connecting = false;
-let retryTimer = null;
-
-function scheduleReconnect(guild) {
-  if (retryTimer) return;
-
-  retryTimer = setTimeout(() => {
-    retryTimer = null;
-    connectToVoice(guild);
-  }, 5000);
-}
 
 async function connectToVoice(guild) {
   if (connecting) return;
@@ -40,29 +29,26 @@ async function connectToVoice(guild) {
   connecting = true;
 
   try {
-    const channel = await guild.channels.fetch(CHANNEL_ID);
+    const channels = await guild.channels.fetch();
 
-    if (!channel || !channel.isVoiceBased()) {
-      console.log('Voice channel not found or invalid!');
+    const channel = channels.find(
+      c =>
+        c &&
+        c.name.toLowerCase() === 'kit-corner' &&
+        c.isVoiceBased()
+    );
+
+    if (!channel) {
+      console.log('Kit-Corner voice channel not found!');
       return;
     }
 
-    const permissions = channel.permissionsFor(client.user);
-
-    if (!permissions?.has([
-      PermissionsBitField.Flags.ViewChannel,
-      PermissionsBitField.Flags.Connect
-    ])) {
-      console.log('Missing View Channel or Connect permission!');
-      return;
-    }
+    console.log('Found voice channel:', channel.name);
 
     if (connection) {
       connection.destroy();
       connection = null;
     }
-
-    console.log(`Connecting to ${channel.name}...`);
 
     connection = joinVoiceChannel({
       channelId: channel.id,
@@ -77,34 +63,16 @@ async function connectToVoice(guild) {
 
     connection.on(
       VoiceConnectionStatus.Disconnected,
-      async () => {
-        console.log('Disconnected! Attempting recovery...');
+      () => {
+        console.log('Disconnected! Reconnecting...');
+        scheduleReconnect(guild);
+      }
+    );
 
-        try {
-          await Promise.race([
-            entersState(
-              connection,
-              VoiceConnectionStatus.Signalling,
-              5000
-            ),
-            entersState(
-              connection,
-              VoiceConnectionStatus.Connecting,
-              5000
-            )
-          ]);
-
-          console.log('Voice connection recovering...');
-        } catch {
-          console.log('Recovery failed. Reconnecting...');
-
-          if (connection) {
-            connection.destroy();
-            connection = null;
-          }
-
-          scheduleReconnect(guild);
-        }
+    connection.on(
+      VoiceConnectionStatus.Destroyed,
+      () => {
+        console.log('Voice connection destroyed.');
       }
     );
 
@@ -114,10 +82,10 @@ async function connectToVoice(guild) {
       30000
     );
 
-    console.log(`Successfully joined ${channel.name}!`);
+    console.log('Successfully joined Kit-Corner!');
 
   } catch (error) {
-    console.error('Connection failed:', error);
+    console.error('Connection error:', error);
 
     if (connection) {
       connection.destroy();
@@ -131,16 +99,27 @@ async function connectToVoice(guild) {
   }
 }
 
-client.once('ready', async () => {
+function scheduleReconnect(guild) {
+  if (reconnectTimer) return;
+
+  reconnectTimer = setTimeout(() => {
+    reconnectTimer = null;
+    connection = null;
+    connectToVoice(guild);
+  }, 10000);
+}
+
+client.once('clientReady', async () => {
   console.log(`${client.user.tag} is online!`);
 
-  try {
-    const guild = await client.guilds.fetch(GUILD_ID);
+  const guild = client.guilds.cache.first();
 
-    await connectToVoice(guild);
-  } catch (error) {
-    console.error('Could not find server:', error);
+  if (!guild) {
+    console.log('Discord server not found!');
+    return;
   }
+
+  connectToVoice(guild);
 });
 
 client.login(process.env.DISCORD_TOKEN);
