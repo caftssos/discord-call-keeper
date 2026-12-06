@@ -2,7 +2,6 @@
 require('dotenv').config();
 
 const http = require('http');
-
 const {
   Client,
   GatewayIntentBits
@@ -21,7 +20,7 @@ const client = new Client({
   ]
 });
 
-// Small web server for Render
+// Render web server
 const PORT = process.env.PORT || 3000;
 
 http.createServer((req, res) => {
@@ -35,61 +34,72 @@ let connection = null;
 let connecting = false;
 let retryTimer = null;
 
+const RECONNECT_DELAY = 10000;
+
 async function connectToVoice(guild) {
   if (connecting) return;
 
   connecting = true;
 
   try {
+    // Find your voice channel
     const channels = await guild.channels.fetch();
 
     const channel = channels.find(
-      c => c &&
-      c.name.toLowerCase() === 'kit-corner' &&
-      c.isVoiceBased()
+      c =>
+        c &&
+        c.name.toLowerCase() === 'kit-corner' &&
+        c.isVoiceBased()
     );
 
     if (!channel) {
-      console.log('Kit-Corner voice channel not found!');
+      console.log('Voice channel not found. Retrying...');
+      scheduleReconnect(guild);
       return;
     }
 
-    console.log('Found channel:', channel.name);
+    console.log('Found voice channel:', channel.name);
 
+    // Clean up an old connection
     if (connection) {
       connection.destroy();
       connection = null;
     }
 
-    connection = joinVoiceChannel({
+    // Join voice
+    const newConnection = joinVoiceChannel({
       channelId: channel.id,
       guildId: guild.id,
       adapterCreator: guild.voiceAdapterCreator,
-      selfDeaf: true
+      selfDeaf: true,
+      selfMute: false
     });
 
-    connection.on('error', error => {
+    connection = newConnection;
+
+    newConnection.on('error', error => {
       console.error('Voice error:', error);
     });
 
-    connection.on(
+    newConnection.on(
       VoiceConnectionStatus.Disconnected,
       () => {
-        console.log('Disconnected! Reconnecting...');
+        console.log('Bot disconnected from voice!');
         scheduleReconnect(guild);
       }
     );
 
+    // Wait until Discord confirms connection
     await entersState(
-      connection,
+      newConnection,
       VoiceConnectionStatus.Ready,
       30000
     );
 
-    console.log('Successfully joined Kit-Corner!');
+    console.log('SUCCESS: Bot is now in Kit-Corner!');
 
   } catch (error) {
-    console.error('Connection failed:', error);
+    console.error('Voice connection failed:', error);
 
     if (connection) {
       connection.destroy();
@@ -106,24 +116,40 @@ async function connectToVoice(guild) {
 function scheduleReconnect(guild) {
   if (retryTimer) return;
 
+  console.log('Reconnecting in 10 seconds...');
+
   retryTimer = setTimeout(() => {
     retryTimer = null;
-    connection = null;
+
+    if (connection) {
+      connection.destroy();
+      connection = null;
+    }
+
     connectToVoice(guild);
-  }, 10000);
+  }, RECONNECT_DELAY);
 }
 
+// Bot startup
 client.once('ready', async () => {
   console.log(`${client.user.tag} is online!`);
 
-  const guild = client.guilds.cache.first();
+  const guild = process.env.GUILD_ID
+    ? await client.guilds.fetch(process.env.GUILD_ID)
+    : client.guilds.cache.first();
 
   if (!guild) {
-    console.log('No Discord server found!');
+    console.log('Discord server not found!');
     return;
   }
 
+  console.log('Starting automatic voice connection...');
+
   connectToVoice(guild);
+});
+
+client.on('error', error => {
+  console.error('Discord client error:', error);
 });
 
 client.login(process.env.DISCORD_TOKEN);
